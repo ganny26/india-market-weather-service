@@ -88,3 +88,35 @@ jobs:
         run: |
           gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
             -f ref="refs/tags/v$VERSION" -f sha="$GITHUB_SHA"
+
+  qa-factory:
+    needs: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+    steps:
+      - name: Check production with QA Factory
+        shell: bash
+        run: |
+          set -euo pipefail
+          endpoint=https://qa-factory.vercel.app/api/ci/github
+          version=$(curl -fsS --max-time 20 https://india-market-weather-service.vercel.app/health | jq -er .version)
+          [[ "$version" == *"+gh.$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT.${GITHUB_SHA:0:10}" ]] || { echo "::error::Deployment changed before QA"; exit 1; }
+          jwt=$(curl -fsS --max-time 20 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" --get --data-urlencode "audience=$endpoint" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er .value)
+          echo "::add-mask::$jwt"
+          data=$(jq -nc --arg version "$version" --arg now "$(date -u +%FT%TZ)" '{serviceName:"india-market-weather-service",environment:"production",datacenter:"iad1",applicationVersion:$version,deployedAt:$now}')
+          for attempt in 1 2 3 4; do
+            if report=$(curl -fsS --max-time 55 -H "Authorization: Bearer $jwt" --json "$data" "$endpoint"); then
+              state=$(jq -er .status <<< "$report")
+              if [[ "$state" != RUNNING ]]; then
+                echo "QA Factory · $state · $(jq -r .runId <<< "$report")" >> "$GITHUB_STEP_SUMMARY"
+                jq . <<< "$report"
+                [[ "$state" == PASS ]]
+                exit $?
+              fi
+            fi
+            sleep 5
+          done
+          echo "::error::No completed QA report"
+          exit 1
