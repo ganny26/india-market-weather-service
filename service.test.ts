@@ -11,6 +11,7 @@ async function query(query: string) {
   ).json();
 }
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 test("version and partial errors", async () => {
@@ -51,28 +52,107 @@ test("Indian weather", async () => {
   ).toEqual({ temperature: 29, condition: "Clear" });
 });
 test("BSE and partial quote failure", async () => {
-  const mock = vi
-    .fn()
-    .mockResolvedValueOnce(
-      Response.json({
-        chart: {
-          result: [
-            {
-              meta: {
-                regularMarketPrice: 110,
-                chartPreviousClose: 100,
-                regularMarketTime: 123,
-                currency: "INR",
-              },
+  const mock = vi.fn().mockResolvedValueOnce(
+    Response.json({
+      chart: {
+        result: [
+          {
+            meta: {
+              regularMarketPrice: 110,
+              chartPreviousClose: 100,
+              regularMarketTime: 123,
+              currency: "INR",
             },
-          ],
-        },
-      }),
-    );
+          },
+        ],
+      },
+    }),
+  );
   vi.stubGlobal("fetch", mock);
-  const r = await query(
+  vi.useFakeTimers();
+  const pending = query(
     '{multipleStocks(symbols:["TCS","!"],exchange:BSE){changePercent}}',
   );
+  await vi.advanceTimersByTimeAsync(14999);
+  expect(mock).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  const r = await pending;
   expect(mock.mock.calls[0][0]).toContain("TCS.BO");
   expect(r.data.multipleStocks).toEqual([{ changePercent: 10 }, null]);
+});
+
+test("single and batch stocks share elapsed wait even on cache hits", async () => {
+  vi.useFakeTimers();
+  const mock = vi.fn(async () =>
+    Response.json({
+      chart: {
+        result: [
+          {
+            meta: {
+              regularMarketPrice: 123,
+              regularMarketTime: 123,
+              currency: "INR",
+            },
+          },
+        ],
+      },
+    }),
+  );
+  vi.stubGlobal("fetch", mock);
+  const request =
+    '{stockDetails(symbol:"INFY"){currentPrice} multipleStocks(symbols:["INFY","WIPRO"]){currentPrice}}';
+  for (const priorCalls of [0, 2]) {
+    const done = vi.fn();
+    const pending = query(request).then(done);
+    await vi.advanceTimersByTimeAsync(14999);
+    expect(done).not.toHaveBeenCalled();
+    expect(mock).toHaveBeenCalledTimes(priorCalls);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(done).toHaveBeenCalledWith({
+      data: {
+        stockDetails: { currentPrice: 123 },
+        multipleStocks: [{ currentPrice: 123 }, { currentPrice: 123 }],
+      },
+    });
+    await pending;
+    expect(mock).toHaveBeenCalledTimes(2);
+  }
+});
+
+test("rejects incorrect currencies and converts INR per troy ounce to grams", async () => {
+  const updatedAt = "2026-01-01T00:00:00Z";
+  const mock = vi.fn(async (url: string) => {
+    const gold = url.endsWith("/XAU/INR");
+    return Response.json({
+      symbol: gold ? "XAU" : "XAG",
+      price: gold ? 311034.768 : 3110.34768,
+      currency: "INR",
+      updatedAt,
+    });
+  });
+  mock.mockResolvedValueOnce(
+    Response.json({ symbol: "XAU", currency: "USD", price: 3000, updatedAt }),
+  );
+  vi.stubGlobal("fetch", mock);
+  const failed = await query("{version goldRate{pricePerGram}}");
+  expect(failed.data.goldRate).toBeNull();
+  expect(failed.errors[0].path).toEqual(["goldRate"]);
+  expect(failed.data.version).toBeTruthy();
+  const result = await query(
+    "{goldRate{symbol currency pricePerGram updatedAt} silverRate{symbol currency pricePerGram updatedAt}}",
+  );
+  expect(result.data).toEqual({
+    goldRate: {
+      symbol: "XAU",
+      currency: "INR",
+      pricePerGram: 10000,
+      updatedAt,
+    },
+    silverRate: {
+      symbol: "XAG",
+      currency: "INR",
+      pricePerGram: 100,
+      updatedAt,
+    },
+  });
 });

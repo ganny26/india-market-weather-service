@@ -117,6 +117,8 @@ export async function stock(input: string, exchange: Exchange) {
       ? "^NSEI"
       : "^BSESN"
     : symbol + (exchange === "NSE" ? ".NS" : ".BO");
+  // Delay cache hits too. Batch entries wait concurrently outside the provider queue.
+  await new Promise<void>((resolve) => setTimeout(resolve, 15_000));
   return cached("stock:" + ticker, 30000, async () => {
     const data = await read(
       "https://query2.finance.yahoo.com/v8/finance/chart/" +
@@ -153,6 +155,28 @@ export async function stock(input: string, exchange: Exchange) {
       volume: m.regularMarketVolume,
       marketStatus: m.marketState,
       updatedAt: new Date(m.regularMarketTime * 1000).toISOString(),
+    };
+  });
+}
+
+const GRAMS_PER_TROY_OUNCE = 31.1034768;
+
+export function metalRate(symbol: "XAU" | "XAG") {
+  return cached("metal:" + symbol, 30000, async () => {
+    const quote = z
+      .object({
+        symbol: z.literal(symbol),
+        currency: z.literal("INR"),
+        price: z.number().positive(),
+        updatedAt: z.iso.datetime({ offset: true }),
+      })
+      .parse(await read("https://api.gold-api.com/price/" + symbol + "/INR"));
+
+    return {
+      symbol,
+      currency: quote.currency,
+      pricePerGram: Number((quote.price / GRAMS_PER_TROY_OUNCE).toFixed(2)),
+      updatedAt: quote.updatedAt,
     };
   });
 }

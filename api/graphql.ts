@@ -1,5 +1,11 @@
 import { createSchema, createYoga } from "graphql-yoga";
-import { weather, stock, fail, type Exchange } from "../providers.js";
+import {
+  weather,
+  stock,
+  metalRate,
+  fail,
+  type Exchange,
+} from "../providers.js";
 import { version } from "../version.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { LRUCache } from "lru-cache";
@@ -9,15 +15,20 @@ const schema = createSchema({
  enum Exchange { NSE BSE }
  type Query {
  version:String!
+ goldRate:MetalRate
+ silverRate:MetalRate
  currentWeather(city:String!):Weather
  stockDetails(symbol:String!,exchange:Exchange=NSE):Stock
  multipleStocks(symbols:[String!]!,exchange:Exchange=NSE):[Stock]
  }
+ type MetalRate { symbol:String! currency:String! pricePerGram:Float! updatedAt:String! }
  type Weather { city:String! country:String! temperature:Float! feelsLike:Float humidity:Int windSpeed:Float condition:String latitude:Float longitude:Float updatedAt:String! }
  type Stock { symbol:String! companyName:String exchange:Exchange! currency:String! currentPrice:Float! previousClose:Float open:Float dayHigh:Float dayLow:Float change:Float changePercent:Float volume:Float marketStatus:String updatedAt:String! }`,
   resolvers: {
     Query: {
       version: () => version,
+      goldRate: () => metalRate("XAU"),
+      silverRate: () => metalRate("XAG"),
       currentWeather: (_, a) => weather(a.city),
       stockDetails: (_, a) => stock(a.symbol, a.exchange ?? "NSE"),
       multipleStocks: (
