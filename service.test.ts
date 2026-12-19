@@ -17,7 +17,7 @@ test("version and partial errors", async () => {
   const r = await query(
     '{version multipleStocks(symbols:[]){symbol} stockDetails(symbol:"../"){symbol}}',
   );
-  expect(r.data.version).toBe(pkg.version);
+  expect(r.data.version).toBe(process.env.DEPLOYMENT_VERSION || pkg.version);
   expect(r.errors).toHaveLength(2);
 });
 test("Indian weather", async () => {

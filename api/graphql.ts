@@ -1,6 +1,6 @@
 import { createSchema, createYoga } from "graphql-yoga";
 import { weather, stock, fail, type Exchange } from "../providers.js";
-import pkg from "../package.json" with { type: "json" };
+import { version } from "../version.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { LRUCache } from "lru-cache";
 
@@ -17,7 +17,7 @@ const schema = createSchema({
  type Stock { symbol:String! companyName:String exchange:Exchange! currency:String! currentPrice:Float! previousClose:Float open:Float dayHigh:Float dayLow:Float change:Float changePercent:Float volume:Float marketStatus:String updatedAt:String! }`,
   resolvers: {
     Query: {
-      version: () => pkg.version,
+      version: () => version,
       currentWeather: (_, a) => weather(a.city),
       stockDetails: (_, a) => stock(a.symbol, a.exchange ?? "NSE"),
       multipleStocks: (
@@ -40,11 +40,11 @@ export const yoga = createYoga({
 });
 const counts = new LRUCache<string, number>({ max: 5000, ttl: 60000 });
 export default function handler(req: IncomingMessage, res: ServerResponse) {
-  res.setHeader("X-API-Version", pkg.version);
+  res.setHeader("X-API-Version", version);
   const path = req.url?.split("?")[0];
   if (path === "/health" || path === "/api/health") {
     res.setHeader("Content-Type", "application/json");
-    return res.end(JSON.stringify({ status: "ok", version: pkg.version }));
+    return res.end(JSON.stringify({ status: "ok", version }));
   }
   const ip = String(
     process.env.VERCEL
