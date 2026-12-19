@@ -1,0 +1,10 @@
+{
+  "rewrites": [
+    { "source": "/graphql", "destination": "/api/graphql" },
+    { "source": "/v1/graphql", "destination": "/api/graphql" },
+    { "source": "/health", "destination": "/api/health" }
+  ],
+  "redirects": [
+    { "source": "/", "destination": "/graphql", "permanent": false }
+  ]
+}
